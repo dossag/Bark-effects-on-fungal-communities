@@ -1,0 +1,3197 @@
+---
+title: "Bark-effects-on-fungal-communities"
+author: "Gbadamassi G. O. Dossa"
+
+date: (Created on 2025 December 01and last updated on `r format(Sys.time(), "%a %b %d %Y %H:%M:%S")`)
+output: 
+#rmdformats::material
+  html_document:
+    fig_caption: yes #Enabling figure caption
+    theme: spacelab #readable #sandstone #spacelab #flatly
+    highlight: pygments #tango #kate
+    toc: TRUE # Enabling table of content (toc) on the left side of output
+    toc_depth: 3 # Showing toc up to 3 headings below (i.e.,1, 1.1, 1.1.1)
+    number_sections: TRUE # Number sections
+    toc_float:
+      collapsed: TRUE # Allows the toc to collapse if the reading section is not concerned
+      smooth_scroll: TRUE # Allows smoth scrolling of toc
+      toc: true
+editor_options: 
+  markdown: 
+    wrap: sentence
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message=FALSE, warning=FALSE, results="hide")
+#Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+```
+
+
+
+# Introduction
+
+Below we record the script about the manuscript "". This is a manuscript that leverage a past article published by Dossa et al. 2016. In this new manuscript, we attempt to understand whether microbial communities and biomass drive bark effects on wood decomposition.  The questions and predictions are reported in the following conceptual framework ![Conceptual framework](Figure 1.jpg).
+
+Figure 1: Conceptual framework
+
+
+The fieldwork experiment was carried out in Xishuangbanna Tropical Botanical Garden ![Study area](Figure S1.jpg). 
+
+Figure S1: Study area
+
+
+Venn diagram displaying the dynamics of unique and shared fungal species (OTUs) across all samples.
+
+# Input of data 
+
+Load packages
+
+```{r}
+library(dplyr)
+library(VennDiagram)
+```
+
+Load filtered OTU table
+
+```{r}
+otu_filtered <- read.csv("OTUafternormalization.csv", row.names = 1, check.names = FALSE)
+otu_filtered[] <- lapply(otu_filtered, function(x) as.numeric(as.character(x)))
+```
+
+
+Load metadata
+
+```{r}
+env <- read.csv("env_Venn.csv", row.names = 1)
+```
+
+Merge OTU table with SampleType
+
+```{r}
+otu_filtered$SampleID <- rownames(otu_filtered)
+otu_meta <- merge(otu_filtered, env, by.x = "SampleID", by.y = "row.names")
+```
+
+Convert OTUs to presence/absence (0/1)
+
+```{r}
+otu_pa <- otu_meta
+otu_pa[,2:(ncol(otu_pa)-1)] <- ifelse(otu_pa[,2:(ncol(otu_pa)-1)] > 0, 1, 0)
+```
+
+
+Split OTUs by SampleType
+
+```{r}
+Initial <- colnames(otu_pa)[colSums(otu_pa[otu_pa$Barktreatment=="initial", 2:(ncol(otu_pa)-1)]) > 0]
+with_Bark <- colnames(otu_pa)[colSums(otu_pa[otu_pa$Barktreatment=="with bark", 2:(ncol(otu_pa)-1)]) > 0]
+No_bark <- colnames(otu_pa)[colSums(otu_pa[otu_pa$Barktreatment=="no bark", 2:(ncol(otu_pa)-1)]) > 0]
+```
+
+
+# Create list for Venn diagram
+
+```{r}
+venn_list <- list(with_Bark = with_Bark,
+                  No_bark = No_bark)
+```
+
+
+## Plot Venn diagram
+
+```{r}
+venn.plot <- venn.diagram(
+  x = venn_list,
+  filename = NULL,       # Set to NULL to plot in R
+  fill = c("blue", "green"),
+  alpha = 0.5,
+  cex = 1.5,
+  cat.cex = 1.2,
+  main = "Shared and Unique Fungal OTUs"
+)
+
+grid::grid.draw(venn.plot)
+```
+
+Figure S2: Venn diagram
+
+ 
+# Percentage of fungal OTUs across all samples
+
+Data description across all samples. This is to produce the supplement Figure S3.
+
+```{r}
+# 1. Set load packages
+
+# Load necessary libraries
+library(ggplot2)
+
+# 2. Load data
+
+data <- read.csv("OTU_percent.csv", row.names = 1)
+str(data)
+data$Category
+data$Category<-as.factor(data$Category)
+levels(data$Category)<-c("Fungal phyla","Rot types", "Trophic modes")
+
+# 3. Create the plot with horizontal bars
+ggplot(data, aes(x = Percentage, y = Category, fill = Group)) +
+  geom_bar(stat = "identity") +
+  labs(title = "Percentage of fungal OTUs across all samples",
+       x = "Percentage of fungal OTUs (%)", y = "Categories") +
+  theme_minimal() +
+  scale_fill_manual(values = c("blue", "orange", "green", "red", "purple", "brown", "pink", "grey")) +
+  theme(axis.text.y = element_text(size = 10))
+
+```
+
+## Rarefaction curves of the number of observed fungal OTUs in wood samples
+
+```{r}
+library(vegan)
+
+clean_otu <- function(file) {
+  
+  x <- read.csv(
+    file,
+    header = TRUE,
+    stringsAsFactors = FALSE,
+    check.names = FALSE
+  )
+  
+  # Set SampleID as row names
+  rownames(x) <- x$SampleID
+  x$SampleID <- NULL
+  
+  # Convert to numeric safely
+  x[] <- lapply(x, function(col) as.numeric(trimws(col)))
+  
+  # Replace NA with 0
+  x[is.na(x)] <- 0
+  
+  # Remove samples with zero reads
+  x <- x[rowSums(x) > 0, ]
+  
+  return(x)
+}
+
+
+otu_before <- clean_otu("OTUbeforenormalization.csv")
+otu_after  <- clean_otu("OTUafternormalization.csv")
+
+
+pdf("Rarefaction_Before_Normalization.pdf", width = 7, height = 5)
+
+max_depth_before <- max(rowSums(otu_before))
+
+rarecurve(
+  otu_before,
+  step = 500,
+  col  = "black",
+  lwd  = 1.3,
+  label = FALSE,
+  xlim = c(0, max_depth_before)  # full depth
+)
+
+title(
+  main = "Rarefaction Curves (Before Normalization)",
+  xlab = "Sequencing depth",
+  ylab = "Observed OTUs"
+)
+
+dev.off()
+```
+
+
+Rarefaction -after normalization (Fixed depth = 9202)
+
+```{r}
+pdf("Rarefaction_After_Normalization.pdf", width = 7, height = 5)
+
+rarecurve(
+  otu_after,
+  step = 500,
+  col  = "black",
+  lwd  = 1.3,
+  label = FALSE,
+  xlim = c(0, 9202)  # fixed sequencing depth
+)
+
+title(
+  main = "Rarefaction Curves (After Normalization)",
+  xlab = "Sequencing depth",
+  ylab = "Observed OTUs"
+)
+
+dev.off()
+```
+
+
+## Side by side comparison
+
+This is to produce the supplement Figure S4
+
+```{r}
+pdf("Rarefaction_Before_After_Comparison.pdf", width = 12, height = 5)
+
+par(mfrow = c(1, 2))  # 1 row, 2 columns
+
+# Before normalization
+rarecurve(
+  otu_before,
+  step = 500,
+  col  = "blue",
+  lwd  = 1.3,
+  label = FALSE,
+  xlim = c(0, max_depth_before)  # full depth
+)
+title(main = "Before Normalization", xlab = "Sequencing depth", ylab = "Observed OTUs")
+
+# After normalization
+rarecurve(
+  otu_after,
+  step = 500,
+  col  = "red",
+  lwd  = 1.3,
+  label = FALSE,
+  xlim = c(0, 9202)  # fixed depth
+)
+title(main = "After Normalization", xlab = "Sequencing depth", ylab = "Observed OTUs")
+
+par(mfrow = c(1, 1))  # reset plotting layout
+
+dev.off()
+```
+
+
+# Answering first two research questions
+
+Q1: How does the presence of bark impact fungal community composition during wood decomposition in tropical forest? 
+Q2: How does the presence of bark impact fungal diversity during wood decomposition in tropical forest? 
+
+## Community analysis
+
+Below, we combined all the data (bark-effect and no bark-effect group to) as well as all species (five in total), to produce the Non-metric multidimensional scaling (NMDS) plots.
+
+NMDS plots and standard deviation ellipses of fungal community composition for bark effect and non-bark effect groups combined and all individual plant species.
+
+```{r}
+library(vegan)
+library(ggplot2)
+library(car)
+library(dplyr)
+
+
+# Load data
+community_data <- read.csv("nmds.csv", row.names = 1)
+env_data <- read.csv("env.csv", row.names = 1)
+
+# Hellinger transformation
+community_data <- decostand(community_data, method = "hellinger")
+
+# Transpose if necessary
+if (nrow(community_data) > ncol(community_data)) {
+  community_data <- t(community_data)
+}
+community_data <- as.data.frame(community_data)
+
+# Match sample names
+common_samples <- intersect(rownames(community_data), rownames(env_data))
+community_data <- community_data[common_samples, ]
+env_data <- env_data[common_samples, ]
+stopifnot(all(rownames(community_data) == rownames(env_data)))
+
+#Combined species
+
+# Perform NMDS
+set.seed(123)
+nmds <- metaMDS(community_data, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores <- as.data.frame(scores(nmds, display = "sites"))
+nmds_scores$SampleID <- rownames(nmds_scores)
+nmds_scores$Barktreatment <- env_data$Barktreatment
+nmds_scores$Time <- as.factor(env_data$Time)
+stress_value <- round(nmds$stress, 4)
+
+# Remove duplicate columns if any
+nmds_scores <- nmds_scores[, !duplicated(names(nmds_scores))]
+
+# PERMANOVA
+permanova_result <- adonis2(community_data ~ Barktreatment * Time, data = env_data, permutations = 999)
+print(permanova_result)
+
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared <- permanova_result$R2[1]  # If the R² is stored under "R2"
+f_statistic <- permanova_result$F[1]  # If the F-statistic is stored under "F.Model"
+p_value <- permanova_result$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared)    # Check if r_squared is numeric
+
+
+#Create a basic NMDS plot
+nmds_plot <- ggplot(nmds_scores, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress_value), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic, 2)), size = 2.5, hjust = 2.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plotA <- ggplot(nmds_scores, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress_value), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic, 2)), size = 2.5, hjust = 2.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plotA
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plotB <- ggplot(nmds_scores, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress_value), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic, 2)), size = 2.5, hjust = 2.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plotB
+```
+
+Part of figure S6
+
+## Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist <- vegdist(community_data, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Bark treatment)
+dispersion_1 <- betadisper(bray_dist, env_data$Time)
+dispersion_2 <- betadisper(bray_dist, env_data$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result_1 <- permutest(dispersion_1, permutations = 999)
+print(permdisp_result_1)
+
+permdisp_result_2 <- permutest(dispersion_2, permutations = 999)
+print(permdisp_result_2)
+
+#Plot dispersion
+plot(dispersion_1, hull = FALSE)
+plot(dispersion_2, hull = FALSE)
+```
+
+## Calculate diversity indices
+
+```{r}
+richness <- specnumber(community_data)   # Species Richness
+shannon <- diversity(community_data)     # Shannon Diversity Index
+```
+
+### Merge diversity indices with metadata
+
+```{r}
+div_data <- data.frame(
+  SampleID = rownames(env_data),
+  Richness = richness,
+  Shannon = shannon,
+  Barktreatment = env_data$Barktreatment,
+  Time = as.factor(env_data$Time)
+)
+```
+
+### Summarize for barplots (mean ± SE)
+
+
+```{r}
+div_summary <- div_data %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data$Richness)
+shapiro.test(div_data$Shannon)
+```
+
+### Perform Kruskal-Wallis for Richness for the whole dataset (5 species)
+
+```{r}
+richness_K1 <-kruskal.test(richness ~ Barktreatment, data = env_data)
+richness_K2 <-kruskal.test(richness ~ Time, data = env_data)
+
+#Print the Kruskal-Wallis results 
+print(richness_K1)
+print(richness_K2)
+```
+
+
+### Perform Kruskal-Wallis for Shannon Index
+
+
+```{r}
+shannon_K1 <- kruskal.test(shannon ~ Barktreatment, data = env_data)
+shannon_K2 <- kruskal.test(shannon ~ Time, data = env_data)
+
+#Print the Kruskal-Wallis results 
+print(shannon_K1)
+print(shannon_K2)
+```
+
+
+### Barplot for Species Richness
+
+```{r}
+rich_plot <- ggplot(div_summary, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+    labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+```
+
+
+#### Barplot for Shannon Diversity
+
+```{r}
+shan_plot <- ggplot(div_summary, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot
+shan_plot
+
+```
+
+
+## GROUP 1 : Bark effect group
+
+This group conists of: Cunninghamia lanceolata, Toona ciliata, Tectona grandis.
+
+```{r}
+# Define target species for Group 1
+
+group1_species <- c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis")
+
+# Subset environmental and community data for Group 1
+group1_env <- env_data[env_data$Species %in% group1_species, ]
+group1_comm <- community_data[rownames(community_data) %in% rownames(group1_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group1 <- metaMDS(group1_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores1 <- as.data.frame(scores(nmds_group1, display = "sites"))
+nmds_scores1$SampleID <- rownames(nmds_scores1)
+nmds_scores1$Barktreatment <- group1_env$Barktreatment
+nmds_scores1$Time <- as.factor(group1_env$Time)
+stress1 <- round(nmds_group1$stress, 4)
+
+# Perform PERMANOVA
+permanova_group1 <- adonis2(group1_comm ~ Barktreatment*Time, data = group1_env, permutations = 999)
+print(permanova_group1)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group1 <- permanova_group1$R2[1]  # If the R² is stored under "R2"
+f_statistic_group1 <- permanova_group1$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group1 <- permanova_group1$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group1)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot
+nmds_plot1 <- ggplot(nmds_scores1, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress1), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group1, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group1, 2)), size = 2.5, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group1, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot1
+
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores1 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot1A <- ggplot(nmds_scores1, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress1), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group1, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group1, 2)), size = 2.5, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group1, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot1A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores1 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot1B <- ggplot(nmds_scores1, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress1), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group1, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group1, 2)), size = 2.5, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group1, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot1B
+```
+
+These are for the Figure 1A.
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist1 <- vegdist(group1_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion1_1 <- betadisper(bray_dist1, group1_env$Time)
+dispersion1_2 <- betadisper(bray_dist1, group1_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result1_1 <- permutest(dispersion1_1, permutations = 999)
+print(permdisp_result1_1)
+
+permdisp_result1_2 <- permutest(dispersion1_2, permutations = 999)
+print(permdisp_result1_2)
+
+#Plot dispersion
+plot(dispersion1_1, hull = FALSE)
+plot(dispersion1_2, hull = FALSE)
+```
+
+### Calculate diversity indices
+
+```{r}
+group1_richness <- specnumber(group1_comm)   # Species Richness
+group1_shannon <- diversity(group1_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data1 <- data.frame(
+  SampleID = rownames(group1_env),
+  Richness = group1_richness,
+  Shannon = group1_shannon,
+  Barktreatment = group1_env$Barktreatment,
+  Time = as.factor(group1_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary1 <- div_data1 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+
+```{r}
+shapiro.test(div_data1$Richness)
+shapiro.test(div_data1$Shannon)
+```
+
+### Perform Kruskal-Wallis for Richness 
+
+```{r}
+richness_group1_K1 <-kruskal.test(group1_richness ~ Barktreatment, data = group1_env)
+richness_group1_K2 <-kruskal.test(group1_richness ~ Time, data = group1_env)
+
+#Print the Kruskal-Wallis results 
+print(richness_group1_K1)
+print(richness_group1_K2)
+```
+
+### Perform Kruskal-Wallis for Shannon Index 
+
+
+```{r}
+shannon_group1_K1 <-kruskal.test(group1_shannon ~ Barktreatment, data = group1_env)
+shannon_group1_K2 <-kruskal.test(group1_shannon ~ Time, data = group1_env)
+
+#Print the Kruskal-Wallis results for Shannon Index
+print(shannon_group1_K1)
+print(shannon_group1_K2)
+```
+
+### Barplot for Species Richness
+
+
+```{r}
+rich_plot1 <- ggplot(div_summary1, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot1 <- ggplot(div_summary1, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot1 <- ggplot(div_summary1, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot1
+shan_plot1
+```
+
+
+## GROUP 2 : no bark effect
+
+This consists of two Kleinhovia hospita, Dipterocarpus turbinatus which showed no bark effect on wood decomposition.
+
+
+```{r}
+# Define target species for Group 2
+group2_species <- c("Kleinhovia hospita", "Dipterocarpus turbinatus")
+
+# Subset environmental and community data for Group 2
+group2_env <- env_data[env_data$Species %in% group2_species, ]
+group2_comm <- community_data[rownames(community_data) %in% rownames(group2_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group2 <- metaMDS(group2_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores2 <- as.data.frame(scores(nmds_group2, display = "sites"))
+nmds_scores2$SampleID <- rownames(nmds_scores2)
+nmds_scores2$Barktreatment <- group2_env$Barktreatment
+nmds_scores2$Time <- as.factor(group2_env$Time)
+stress2 <- round(nmds_group2$stress, 4)
+
+# Perform PERMANOVA 
+permanova_group2 <- adonis2(group2_comm ~ Barktreatment*Time, data = group2_env, permutations = 999)
+print(permanova_group2)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group2 <- permanova_group2$R2[1]  # If the R² is stored under "R2"
+f_statistic_group2 <- permanova_group2$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group2 <- permanova_group2$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group2)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot 
+nmds_plot2 <- ggplot(nmds_scores2, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress2), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group2, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group2, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group2, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot2
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores2 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot2A <- ggplot(nmds_scores2, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress2), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group2, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group2, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group2, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot2A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores2 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot2B <- ggplot(nmds_scores2, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress2), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group2, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group2, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group2, 3)), size = 2.5, hjust = 1.5, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot2B
+```
+
+Figure 1A lower panels.
+
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist2 <- vegdist(group2_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion2_1 <- betadisper(bray_dist2, group2_env$Time)
+dispersion2_2 <- betadisper(bray_dist2, group2_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result2_1 <- permutest(dispersion2_1, permutations = 999)
+print(permdisp_result2_1)
+
+permdisp_result2_2 <- permutest(dispersion2_2, permutations = 999)
+print(permdisp_result2_2)
+
+#Plot dispersion
+plot(dispersion2_1, hull = FALSE)
+plot(dispersion2_2, hull = FALSE)
+```
+
+
+### Calculate diversity indices
+
+```{r}
+group2_richness <- specnumber(group2_comm)   # Species Richness
+group2_shannon <- diversity(group2_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data2 <- data.frame(
+  SampleID = rownames(group2_env),
+  Richness = group2_richness,
+  Shannon = group2_shannon,
+  Barktreatment = group2_env$Barktreatment,
+  Time = as.factor(group2_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary2 <- div_data2 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+Figure 1C first two right panels. 
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data2$Richness)
+shapiro.test(div_data2$Shannon)
+```
+
+
+### Models
+
+```{r}
+
+rich_mod_group2 <- lm(group2_richness ~ Barktreatment * Time, data = div_data2)
+shan_mod_group2 <- lm(group2_shannon ~ Barktreatment * Time, data = div_data2)
+
+# ANOVA Type II
+rich_anova_group2 <- Anova(rich_mod_group2, type = 2)
+print(rich_anova_group2)
+shan_anova_group2 <- Anova(shan_mod_group2, type = 2)
+print(shan_anova_group2)
+```
+
+
+### Barplot for Species Richness
+
+```{r}
+rich_plot2 <- ggplot(div_summary2, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot2 <- ggplot(div_summary2, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot2
+shan_plot2
+```
+
+
+## GROUP 3: Cunninghamia lanceolata
+
+```{r}
+# Define target species for Group 3
+group3_species <- "Cunninghamia lanceolata"
+
+# Subset environmental and community data for Group 3
+group3_env <- env_data[env_data$Species == group3_species, ]
+group3_comm <- community_data[rownames(community_data) %in% rownames(group3_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group3 <- metaMDS(group3_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores3 <- as.data.frame(scores(nmds_group3, display = "sites"))
+nmds_scores3$SampleID <- rownames(nmds_scores3)
+nmds_scores3$Barktreatment <- group3_env$Barktreatment
+nmds_scores3$Time <- as.factor(group3_env$Time)
+stress3 <- round(nmds_group3$stress, 4)
+
+# Perform PERMANOVA 
+permanova_group3 <- adonis2(group3_comm ~ Barktreatment*Time, data = group3_env, permutations = 999)
+print(permanova_group3)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group3 <- permanova_group3$R2[1]  # If the R² is stored under "R2"
+f_statistic_group3 <- permanova_group3$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group3 <- permanova_group3$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group3)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot
+nmds_plot3 <- ggplot(nmds_scores3, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress3), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group3, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group3, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group3, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot3
+
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores3 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot3A <- ggplot(nmds_scores3, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress3), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group3, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group3, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group3, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot3A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores3 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot3B <- ggplot(nmds_scores3, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress3), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group3, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group3, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group3, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot3B
+```
+
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist3 <- vegdist(group3_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion3_1 <- betadisper(bray_dist3, group3_env$Time)
+dispersion3_2 <- betadisper(bray_dist3, group3_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result3_1 <- permutest(dispersion3_1, permutations = 999)
+print(permdisp_result3_1)
+
+permdisp_result3_2 <- permutest(dispersion3_2, permutations = 999)
+print(permdisp_result3_2)
+
+#Plot dispersion
+plot(dispersion3_1, hull = FALSE)
+plot(dispersion3_2, hull = FALSE)
+```
+
+
+### Calculate diversity indices
+
+```{r}
+group3_richness <- specnumber(group3_comm)   # Species Richness
+group3_shannon <- diversity(group3_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data3 <- data.frame(
+  SampleID = rownames(group3_env),
+  Richness = group3_richness,
+  Shannon = group3_shannon,
+  Barktreatment = group3_env$Barktreatment,
+  Time = as.factor(group3_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary3 <- div_data3 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data3$Richness)
+shapiro.test(div_data3$Shannon)
+```
+
+### Models
+
+```{r}
+rich_mod_group3 <- lm(group3_richness ~ Barktreatment * Time, data = div_data3)
+shan_mod_group3 <- lm(group3_shannon ~ Barktreatment * Time, data = div_data3)
+
+# ANOVA Type II
+rich_anova_group3 <- Anova(rich_mod_group3, type = 2)
+print(rich_anova_group3)
+shan_anova_group3 <- Anova(shan_mod_group3, type = 2)
+print(shan_anova_group3)
+```
+
+### Barplot for Species Richness
+
+```{r}
+rich_plot3 <- ggplot(div_summary3, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot3 <- ggplot(div_summary3, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot3
+shan_plot3
+```
+
+Part of Figure 1C.
+
+## GROUP 4: Toona ciliata
+
+```{r}
+# Define target species for Group 4
+group4_species <- "Toona ciliata"
+
+# Subset environmental and community data for Group 4
+group4_env <- env_data[env_data$Species == group4_species, ]
+group4_comm <- community_data[rownames(community_data) %in% rownames(group4_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group4 <- metaMDS(group4_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores4 <- as.data.frame(scores(nmds_group4, display = "sites"))
+nmds_scores4$SampleID <- rownames(nmds_scores4)
+nmds_scores4$Barktreatment <- group4_env$Barktreatment
+nmds_scores4$Time <- as.factor(group4_env$Time)
+stress4 <- round(nmds_group4$stress, 4)
+
+# Perform PERMANOVA 
+permanova_group4 <- adonis2(group4_comm ~ Barktreatment*Time, data = group4_env, permutations = 999)
+print(permanova_group4)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group4 <- permanova_group4$R2[1]  # If the R² is stored under "R2"
+f_statistic_group4 <- permanova_group4$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group4 <- permanova_group4$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group4)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot 
+nmds_plot4 <- ggplot(nmds_scores4, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress4), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group4, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group4, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group4, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot4
+
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores4 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot4A <- ggplot(nmds_scores4, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress4), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group4, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group4, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group4, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot4A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores4 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot4B <- ggplot(nmds_scores4, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress4), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group4, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group4, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group4, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot4B
+```
+
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist4 <- vegdist(group4_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion4_1 <- betadisper(bray_dist4, group4_env$Time)
+dispersion4_2 <- betadisper(bray_dist4, group4_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result4_1 <- permutest(dispersion4_1, permutations = 999)
+print(permdisp_result4_1)
+
+permdisp_result4_2 <- permutest(dispersion4_2, permutations = 999)
+print(permdisp_result4_2)
+
+#Plot dispersion
+plot(dispersion4_1, hull = FALSE)
+plot(dispersion4_2, hull = FALSE)
+
+
+# Calculate diversity indices
+group4_richness <- specnumber(group4_comm)   # Species Richness
+group4_shannon <- diversity(group4_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data4 <- data.frame(
+  SampleID = rownames(group4_env),
+  Richness = group4_richness,
+  Shannon = group4_shannon,
+  Barktreatment = group4_env$Barktreatment,
+  Time = as.factor(group4_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary4 <- div_data4 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data4$Richness)
+shapiro.test(div_data4$Shannon)
+```
+
+### Models
+
+```{r}
+rich_mod_group4 <- lm(group4_richness ~ Barktreatment * Time, data = div_data4)
+shan_mod_group4 <- lm(group4_shannon ~ Barktreatment * Time, data = div_data4)
+
+# ANOVA Type II
+rich_anova_group4 <- Anova(rich_mod_group4, type = 2)
+print(rich_anova_group4)
+shan_anova_group4 <- Anova(shan_mod_group4, type = 2)
+print(shan_anova_group4)
+
+```
+
+
+### Barplot for Species Richness
+
+```{r}
+rich_plot4 <- ggplot(div_summary4, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot4 <- ggplot(div_summary4, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot4
+shan_plot4
+```
+
+
+## GROUP 5: Tectona grandis
+
+```{r}
+# Define target species for Group 5
+group5_species <- "Tectona grandis"
+
+# Subset environmental and community data for Group 5
+group5_env <- env_data[env_data$Species == group5_species, ]
+group5_comm <- community_data[rownames(community_data) %in% rownames(group5_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group5 <- metaMDS(group5_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores5 <- as.data.frame(scores(nmds_group5, display = "sites"))
+nmds_scores5$SampleID <- rownames(nmds_scores5)
+nmds_scores5$Barktreatment <- group5_env$Barktreatment
+nmds_scores5$Time <- as.factor(group5_env$Time)
+stress5 <- round(nmds_group5$stress, 4)
+
+
+# Perform PERMANOVA
+permanova_group5 <- adonis2(group5_comm ~ Barktreatment*Time, data = group5_env, permutations = 999)
+print(permanova_group5)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group5 <- permanova_group5$R2[1]  # If the R² is stored under "R2"
+f_statistic_group5 <- permanova_group5$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group5 <- permanova_group5$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group5)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot  
+nmds_plot5 <- ggplot(nmds_scores5, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress5), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group5, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group5, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group5, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot5
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores5 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot5A <- ggplot(nmds_scores5, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress5), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group5, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group5, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group5, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot5A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores5 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot5B <- ggplot(nmds_scores5, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress5), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group5, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group5, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group5, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot5B
+
+```
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist5 <- vegdist(group5_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion5_1 <- betadisper(bray_dist5, group5_env$Time)
+dispersion5_2 <- betadisper(bray_dist5, group5_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result5_1 <- permutest(dispersion5_1, permutations = 999)
+print(permdisp_result5_1)
+
+permdisp_result5_2 <- permutest(dispersion5_2, permutations = 999)
+print(permdisp_result5_2)
+
+#Plot dispersion
+plot(dispersion5_1, hull = FALSE)
+plot(dispersion5_2, hull = FALSE)
+
+
+# Calculate diversity indices
+group5_richness <- specnumber(group5_comm)   # Species Richness
+group5_shannon <- diversity(group5_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data5 <- data.frame(
+  SampleID = rownames(group5_env),
+  Richness = group5_richness,
+  Shannon = group5_shannon,
+  Barktreatment = group5_env$Barktreatment,
+  Time = as.factor(group5_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary5 <- div_data5 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+
+```{r}
+shapiro.test(div_data5$Richness)
+shapiro.test(div_data5$Shannon)
+```
+
+### Models
+
+```{r}
+rich_mod_group5 <- lm(group5_richness ~ Barktreatment * Time, data = div_data5)
+shan_mod_group5 <- lm(group5_shannon ~ Barktreatment * Time, data = div_data5)
+
+# ANOVA Type II
+rich_anova_group5 <- Anova(rich_mod_group5, type = 2)
+print(rich_anova_group5)
+shan_anova_group5 <- Anova(shan_mod_group5, type = 2)
+print(shan_anova_group5)
+
+
+# Barplot for Species Richness
+rich_plot5 <- ggplot(div_summary5, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot5 <- ggplot(div_summary5, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot5
+shan_plot5
+```
+
+
+## GROUP 6: Kleinhovia hospita
+
+```{r}
+# Define target species for Group 6
+group6_species <- "Kleinhovia hospita"
+
+# Subset environmental and community data for Group 6
+group6_env <- env_data[env_data$Species == group6_species, ]
+group6_comm <- community_data[rownames(community_data) %in% rownames(group6_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group6 <- metaMDS(group6_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores6 <- as.data.frame(scores(nmds_group6, display = "sites"))
+nmds_scores6$SampleID <- rownames(nmds_scores6)
+nmds_scores6$Barktreatment <- group6_env$Barktreatment
+nmds_scores6$Time <- as.factor(group6_env$Time)
+stress6 <- round(nmds_group6$stress, 4)
+
+
+# Perform PERMANOVA
+permanova_group6 <- adonis2(group6_comm ~ Barktreatment*Time, data = group6_env, permutations = 999)
+print(permanova_group6)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group6 <- permanova_group6$R2[1]  # If the R² is stored under "R2"
+f_statistic_group6 <- permanova_group6$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group6 <- permanova_group6$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group6)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot  
+nmds_plot6 <- ggplot(nmds_scores6, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress6), size = 2.5, hjust = 6, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group6, 3)), size = 2.5, hjust = 5.2, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group6, 2)), size = 2.5, hjust = 3.3, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group6, 3)), size = 2.5, hjust = 2, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot6
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores6 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot6A <- ggplot(nmds_scores6, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress6), size = 2.5, hjust = 6, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group6, 3)), size = 2.5, hjust = 5.2, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group6, 2)), size = 2.5, hjust = 3.3, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group6, 3)), size = 2.5, hjust = 2, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot6A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores6 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot6B <- ggplot(nmds_scores6, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress6), size = 2.5, hjust = 6, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group6, 3)), size = 2.5, hjust = 5.2, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group6, 2)), size = 2.5, hjust = 3.3, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group6, 3)), size = 2.5, hjust = 2, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot6B
+```
+
+ 
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist6 <- vegdist(group6_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion6_1 <- betadisper(bray_dist6, group6_env$Time)
+dispersion6_2 <- betadisper(bray_dist6, group6_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result6_1 <- permutest(dispersion6_1, permutations = 999)
+print(permdisp_result6_1)
+
+permdisp_result6_2 <- permutest(dispersion6_2, permutations = 999)
+print(permdisp_result6_2)
+
+#Plot dispersion
+plot(dispersion6_1, hull = FALSE)
+plot(dispersion6_2, hull = FALSE)
+
+
+# Calculate diversity indices
+group6_richness <- specnumber(group6_comm)   # Species Richness
+group6_shannon <- diversity(group6_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data6 <- data.frame(
+  SampleID = rownames(group6_env),
+  Richness = group6_richness,
+  Shannon = group6_shannon,
+  Barktreatment = group6_env$Barktreatment,
+  Time = as.factor(group6_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary6 <- div_data6 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data6$Richness)
+shapiro.test(div_data6$Shannon)
+
+
+# Perform Kruskal-Wallis for Richness 
+richness_group6_K1 <-kruskal.test(group6_richness ~ Barktreatment, data = group6_env)
+richness_group6_K2 <-kruskal.test(group6_richness ~ Time, data = group6_env)
+
+#Print the Kruskal-Wallis results
+print(richness_group6_K1)
+print(richness_group6_K2)
+
+
+# Perform Kruskal-Wallis for Shannon Index 
+shannon_group6_K1 <-kruskal.test(group6_shannon ~ Barktreatment, data = group6_env)
+shannon_group6_K2 <-kruskal.test(group6_shannon ~ Time, data = group6_env)
+
+#Print the Kruskal-Wallis results for Shannon Index 
+print(shannon_group6_K1)
+print(shannon_group6_K2)
+
+# Barplot for Species Richness
+rich_plot6 <- ggplot(div_summary6, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot6 <- ggplot(div_summary6, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot6
+shan_plot6
+```
+
+Part of Figure S8.
+
+## GROUP 7: Dipterocarpus turbinatus
+
+
+```{r}
+# Define target species for Group 7
+group7_species <- "Dipterocarpus turbinatus"
+
+# Subset environmental and community data for Group 7
+group7_env <- env_data[env_data$Species == group7_species, ]
+group7_comm <- community_data[rownames(community_data) %in% rownames(group7_env), ]
+
+# Perform NMDS
+set.seed(123)
+nmds_group7 <- metaMDS(group7_comm, distance = "bray", k = 2, trymax = 100)
+
+# Extract site scores and Stress value
+nmds_scores7 <- as.data.frame(scores(nmds_group7, display = "sites"))
+nmds_scores7$SampleID <- rownames(nmds_scores7)
+nmds_scores7$Barktreatment <- group7_env$Barktreatment
+nmds_scores7$Time <- as.factor(group7_env$Time)
+stress7 <- round(nmds_group7$stress, 4)
+
+
+# Perform PERMANOVA
+permanova_group7 <- adonis2(group7_comm ~ Barktreatment*Time, data = group7_env, permutations = 999)
+print(permanova_group7)
+
+# Assuming the output has a proper structure, access the values like this:
+# Extract F-statistic, R², and P-value from the PERMANOVA result
+r_squared_group7 <- permanova_group7$R2[1]  # If the R² is stored under "R2"
+f_statistic_group7 <- permanova_group7$F[1]  # If the F-statistic is stored under "F.Model"
+p_value_group7 <- permanova_group7$`Pr(>F)`[1]  # If the P-value is stored under "Pr(>F)"
+
+# Verify the F-statistic, R², and P-value
+print(r_squared_group7)    # Check if r_squared is numeric
+
+# Create a basic NMDS plot  
+nmds_plot7 <- ggplot(nmds_scores7, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress7), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group7, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group7, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group7, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot7
+
+# Calculate centroids for each group (bark and no bark)
+centroids <- nmds_scores7 %>%
+  group_by(Barktreatment) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot A
+nmds_plot7A <- ggplot(nmds_scores7, aes(x = NMDS1, y = NMDS2, color = Time, shape = Barktreatment)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Time), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress7), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group7, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group7, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group7, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Barktreatment), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Bark" and "No Bark")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Time",
+       shape = "Bark treatment")
+nmds_plot7A
+
+
+# Calculate centroids for Time
+centroids <- nmds_scores7 %>%
+  group_by(Time) %>%
+  summarise(centroid_x = mean(NMDS1), centroid_y = mean(NMDS2))
+
+# Create a basic NMDS plot B
+nmds_plot7B <- ggplot(nmds_scores7, aes(x = NMDS1, y = NMDS2, color = Barktreatment, shape = Time)) +
+  geom_point(size = 3) +
+  stat_ellipse(aes(group = Barktreatment), level = 0.95, linetype = "dotted") +  # Dotted ellipses for each Bark treatment
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("Stress = ", stress7), size = 2.5, hjust = 4.5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("R² = ", round(r_squared_group7, 3)), size = 2.5, hjust = 5, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("F-statistic = ", round(f_statistic_group7, 2)), size = 2.2, hjust = 2.7, vjust = -0.5, color = "black") +
+  annotate("text", x = Inf, y = -Inf, 
+           label = paste("P-value = ", round(p_value_group7, 3)), size = 2.5, hjust = 1.6, vjust = -0.5, color = "black") +
+  # Add centroids for "bark" and "no bark"
+  geom_text(data = centroids, aes(x = centroid_x, y = centroid_y, label = Time), color = "black", vjust = -1, size = 3, fontface = "bold") +  # Bold labels for centroids ("Time")
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA, size = 1),  # Add black border around the plot
+    legend.position = "right",  # Add legend on the right side"
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title
+  ) +
+  labs(title = "NMDS Ordination",
+       color = "Bark treatment",
+       shape = "Time")
+nmds_plot7B
+```
+
+Part of Figure 1C.
+
+### Homogeneity of multivariate dispersions (PERMDISP) 
+
+```{r}
+# 1. Compute Bray-Curtis distance
+bray_dist7 <- vegdist(group7_comm, method = "bray")
+
+# 2. Apply PERMDISP (using Time or Barktreatment)
+dispersion7_1 <- betadisper(bray_dist7, group7_env$Time)
+dispersion7_2 <- betadisper(bray_dist7, group7_env$Barktreatment)
+
+# 3. Perform permutation test for homogeneity of multivariate dispersion
+permdisp_result7_1 <- permutest(dispersion7_1, permutations = 999)
+print(permdisp_result7_1)
+
+permdisp_result7_2 <- permutest(dispersion7_2, permutations = 999)
+print(permdisp_result7_2)
+
+#Plot dispersion
+plot(dispersion7_1, hull = FALSE)
+plot(dispersion7_2, hull = FALSE)
+
+
+# Calculate diversity indices
+group7_richness <- specnumber(group7_comm)   # Species Richness
+group7_shannon <- diversity(group7_comm)     # Shannon Diversity Index
+
+# Merge diversity indices with metadata
+div_data7 <- data.frame(
+  SampleID = rownames(group7_env),
+  Richness = group7_richness,
+  Shannon = group7_shannon,
+  Barktreatment = group7_env$Barktreatment,
+  Time = as.factor(group7_env$Time)
+)
+
+# Summarize for barplots (mean ± SE)
+div_summary7 <- div_data7 %>%
+  group_by(Barktreatment, Time) %>%
+  summarise(
+    Mean_Richness = mean(Richness, na.rm = TRUE),
+    SE_Richness = sd(Richness, na.rm = TRUE) / sqrt(n()),
+    Mean_Shannon = mean(Shannon, na.rm = TRUE),
+    SE_Shannon = sd(Shannon, na.rm = TRUE) / sqrt(n())
+  ) %>%
+  ungroup()
+```
+
+
+### Shapiro-Wilk Normality Tests to evaluate normality 
+
+For normal distribution we will perform ANOVA
+For a non normal distribution we will a non-parametric alternative to ANOVA — such as the Kruskal-Wallis test
+
+```{r}
+shapiro.test(div_data7$Richness)
+shapiro.test(div_data7$Shannon)
+```
+
+
+## Models
+
+```{r}
+rich_mod_group7 <- lm(group7_richness ~ Barktreatment * Time, data = div_data7)
+shan_mod_group7 <- lm(group7_shannon ~ Barktreatment * Time, data = div_data7)
+
+# ANOVA Type II
+rich_anova_group7 <- Anova(rich_mod_group7, type = 2)
+print(rich_anova_group7)
+shan_anova_group7 <- Anova(shan_mod_group7, type = 2)
+print(shan_anova_group7)
+
+
+# Barplot for Species Richness
+rich_plot7 <- ggplot(div_summary7, aes(x = Time, y = Mean_Richness, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Richness - SE_Richness, ymax = Mean_Richness + SE_Richness),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5)  # Center the y-axis title)
+  ) +
+  labs(title = "Species richness", x = "Time", y = "Mean Richness ± SE", fill = "Bark treatment")
+
+# Barplot for Shannon Diversity
+shan_plot7 <- ggplot(div_summary7, aes(x = Time, y = Mean_Shannon, fill = Barktreatment)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_errorbar(aes(ymin = Mean_Shannon - SE_Shannon, ymax = Mean_Shannon + SE_Shannon),
+                position = position_dodge(0.8), width = 0.2) +
+  theme_minimal() +
+  theme(
+    panel.border = element_rect(colour = "black", fill = NA),
+    plot.title = element_text(hjust = 0.5),  # Center the title
+    axis.title.y = element_text(hjust = 0.5) # Center the y-axis title
+  ) +
+  labs(title = "Shannon Diversity", x = "Time", y = "Mean Shannon Index ± SE", fill = "Bark treatment")
+
+# Display plots
+rich_plot7
+shan_plot7
+```
+
+
+# Q3: How does the presence of bark influence bacterial and fungal biomass during wood decomposition in tropical forest? 
+
+## Linear Mixed Effect Models (LMM) or ANOVA
+
+### For back effect group
+
+```{r}
+# 1) Load necessary libraries
+library(lme4)       # for lmer()
+library(lmerTest)   # for p‐values in summary()
+library(broom.mixed)
+library(ggplot2)
+library(dplyr)
+library(emmeans)
+ 
+# 2) Load your data (assuming CSV files are already loaded into R)
+dat <- read.csv("Meta_group1.csv")  
+dim(dat)
+
+# ensure your predictors are factors
+dat <- within(dat, {
+  Time           <- factor(Time, ordered = TRUE, levels=c("0mo","18mo","24mo"))
+  Bark_treatment <- factor(Bark_treatment, levels=c("initial", "no_bark", "bark"))
+  Species        <- factor(Species)
+  Termites       <- factor(Termites)     # e.g. A vs P
+  SampleID       <- factor(Sample_ID)     # your actual replicate/log ID
+})
+
+
+# PLFA
+# 3) MODEL FOR TOTAL PLFA
+mod_total_time_bark <- lmer(
+  Fungi_Bacteria_PLFA_Ratio ~ Time + Bark_treatment + Termites +
+    (1 | Species), 
+  data = dat) 
+summary(mod_total_time_bark)                # fixed‐effects estimates + p‐values
+
+
+# 4) RESIDUAL CHECK (basic) ----
+#plot(mod_total_time_bark, which=1)              # fitted vs residuals
+# qqnorm(resid(mod_total_time_bark)); qqline(resid(mod_total_time_bark))
+
+
+# 5) REPEAT FOR FUNGI & BACTERIA PLFA
+
+#LMM FUNGI PLFA
+mod_fungi_time_bark <- lmer(
+  Fungi_PLFA ~ Time + Bark_treatment + Termites
+  + (1 | Species),
+  data = dat
+)
+summary(mod_fungi_time_bark)
+
+
+#LMM BACTERIA PLFA
+mod_bact_time_bark <- lmer(
+  Bacteria_PLFA ~ Time + Bark_treatment + Termites
+  + (1 | Species),
+  data = dat
+)
+summary(mod_bact_time_bark)
+
+
+# emmeans Total PLFA
+emmeans(mod_total_time_bark, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+# emmeans Fungi PLFA
+emmeans(mod_fungi_time_bark, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+# emmeans Bacteria PLFA
+emmeans(mod_bact_time_bark, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+
+# === forest plot
+# 1.1 extract coef + CIs
+# Total PLFA
+coefs_tot_time_bark <- broom.mixed::tidy(mod_total_time_bark, effects="fixed", conf.int=TRUE)
+
+# Fungi PLFA
+coefs_fung_time_bark <- broom.mixed::tidy(mod_fungi_time_bark, effects="fixed", conf.int=TRUE)
+
+# Bacteria PLFA
+coefs_bact_time_bark <- broom.mixed::tidy(mod_bact_time_bark, effects="fixed", conf.int=TRUE)
+
+# 1.2 plot
+# Total PLFA
+ggplot(coefs_tot_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+# Fungi PLFA
+ggplot(coefs_fung_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+# Bacteria PLFA
+ggplot(coefs_bact_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+
+#=== Interaction plot
+# 2.1 get estimated marginal means and CIs
+# Total PLFA
+emm_tot_time_bark <- emmeans(mod_total_time_bark, ~ Time | Bark_treatment, type="response")
+
+# Fungi PLFA
+emm_fung_time_bark <- emmeans(mod_fungi_time_bark, ~ Time | Bark_treatment, type="response")
+
+# Bacteria PLFA
+emm_bact_time_bark <- emmeans(mod_bact_time_bark, ~ Time | Bark_treatment, type="response")
+
+# TOTAL PLFA
+emm_df_tot_time_bark <- as.data.frame(emm_tot_time_bark)
+
+# Fungi PLFA
+emm_df_fung_time_bark <- as.data.frame(emm_fung_time_bark)
+
+# Bacteria PLFA
+emm_df_bact_time_bark <- as.data.frame(emm_bact_time_bark)
+
+
+# 2.2 plot
+# TOTAL PLFA
+ggplot(emm_df_tot_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Total PLFA",
+       title="Predicted Total PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+
+
+# Fungi PLFA
+ggplot(emm_df_fung_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Fungal PLFA",
+       title="Predicted Fungal PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+
+
+# Bacteria PLFA
+ggplot(emm_df_bact_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Bacterial PLFA",
+       title="Predicted Bacterial PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+```
+
+## For non-bark effect group
+
+
+```{r}
+# 1) Load necessary libraries
+library(lme4)       # for lmer()
+library(lmerTest)   # for p‐values in summary()
+library(broom.mixed)
+library(ggplot2)
+library(dplyr)
+library(emmeans)
+
+# 2) Load your data (assuming CSV files are already loaded into R)
+dat <- read.csv("Meta_group2.csv")  
+dim(dat)
+
+
+# ensure your predictors are factors
+dat <- within(dat, {
+  Time           <- factor(Time, ordered = TRUE, levels=c("0mo","18mo","24mo"))
+  Bark_treatment <- factor(Bark_treatment, levels=c("initial", "no_bark", "bark"))
+  Species        <- factor(Species)
+  Termites       <- factor(Termites)     # e.g. A vs P
+  SampleID       <- factor(Sample_ID)     # your actual replicate/log ID
+})
+
+
+# PLFA
+# 3) ANOVA MODELS TOTAL PLFA
+ANOVA_PLFA_ratio <- lm(Fungi_Bacteria_PLFA_Ratio ~ Time + Bark_treatment + Termites, data =dat)
+summary(ANOVA_PLFA_ratio)
+summary.aov(ANOVA_PLFA_ratio)
+
+
+# 4) RESIDUAL CHECK (basic)
+# plot(mod_total_time_bark, which=1)              # fitted vs residuals
+# qqnorm(resid(mod_total_time_bark)); qqline(resid(mod_total_time_bark))
+
+
+# 5) REPEAT FOR FUNGI & BACTERIA PLFA
+
+# ANOVA MODELS FUNGI PLFA
+ANOVA_Fungi_PLFA <- lm(Fungi_PLFA ~ Time + Bark_treatment + Termites, data =dat)
+summary(ANOVA_Fungi_PLFA)
+summary.aov(ANOVA_Fungi_PLFA)
+
+#LMM BACTERIA PLFA
+mod_bact_time_bark <- lmer(
+  Bacteria_PLFA ~ Time + Bark_treatment + Termites
+  + (1 | Species),
+  data = dat
+)
+summary(mod_bact_time_bark)
+ 
+
+# emmeans Total PLFA
+emmeans(ANOVA_PLFA_ratio, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+# emmeans Fungi PLFA
+emmeans(ANOVA_Fungi_PLFA, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+# emmeans Bacteria PLFA
+emmeans(mod_bact_time_bark, ~ Time | Bark_treatment, adjust="BH") %>% pairs()
+
+
+# === forest plot
+# 1.1 extract coef + CIs
+# Total PLFA
+coefs_tot_time_bark <- broom.mixed::tidy(ANOVA_PLFA_ratio, effects="fixed", conf.int=TRUE)
+
+# Fungi PLFA
+coefs_fung_time_bark <- broom.mixed::tidy(ANOVA_Fungi_PLFA, effects="fixed", conf.int=TRUE)
+
+# Bacteria PLFA
+coefs_bact_time_bark <- broom.mixed::tidy(mod_bact_time_bark, effects="fixed", conf.int=TRUE)
+
+
+
+# 1.2 plot
+# Total PLFA
+ggplot(coefs_tot_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+# Fungi PLFA
+ggplot(coefs_fung_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+# Bacteria PLFA
+ggplot(coefs_bact_time_bark, aes(x=estimate, y=reorder(term, estimate))) +
+  geom_vline(xintercept=0, linetype="dashed", colour="grey50") +
+  geom_point(size=2) +
+  geom_errorbarh(aes(xmin=conf.low, xmax=conf.high), height=0.2) +
+  scale_y_discrete(labels = function(x) gsub("_"," ", x)) +
+  labs(x="Estimate (95% CI)", y="") +
+  theme_minimal()
+
+
+#=== Interaction plot
+# 2.1 get estimated marginal means and CIs
+# Total PLFA
+emm_tot_time_bark <- emmeans(ANOVA_PLFA_ratio, ~ Time | Bark_treatment, type="response")
+
+# Fungi PLFA
+emm_fung_time_bark <- emmeans(ANOVA_Fungi_PLFA, ~ Time | Bark_treatment, type="response")
+
+# Bacteria PLFA
+emm_bact_time_bark <- emmeans(mod_bact_time_bark, ~ Time | Bark_treatment, type="response")
+
+
+# TOTAL PLFA
+emm_df_tot_time_bark <- as.data.frame(emm_tot_time_bark)
+
+# Fungi PLFA
+emm_df_fung_time_bark <- as.data.frame(emm_fung_time_bark)
+
+# Bacteria PLFA
+emm_df_bact_time_bark <- as.data.frame(emm_bact_time_bark)
+
+
+# 2.2 plot
+# TOTAL PLFA
+ggplot(emm_df_tot_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Total PLFA",
+       title="Predicted Total PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+
+
+# Fungi PLFA
+ggplot(emm_df_fung_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Fungal PLFA",
+       title="Predicted Fungal PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+
+
+# Bacteria PLFA
+ggplot(emm_df_bact_time_bark, aes(x=Time, y=emmean, colour=Bark_treatment, group=Bark_treatment)) +
+  geom_line(size=1) +
+  geom_point(size=2) +
+  geom_ribbon(aes(ymin=lower.CL, ymax=upper.CL, fill=Bark_treatment),
+              alpha=0.2, colour=NA) +
+  labs(x="Time", y="Predicted Bacterial PLFA",
+       title="Predicted Bacterial PLFA over time by Bark treatment",
+       subtitle="Estimates from LMM ±95% CI") +
+  theme_minimal()
+```
+
+Figure 3.
+
+# Q4: Does the presence of bark increase/change fungal traits and the proportion of fungal rotting types during wood decomposition in tropical forests?
+
+Average relative abundance of fungal operation taxonomic units (OTUs) assigned to Phylum, rotting types and trophic mode 
+
+
+## Phylum
+
+```{r}
+library(tidyverse)
+library(patchwork)
+
+# Read Phyla Data
+phyla_df <- read.csv("phyla.csv")
+
+# Define species groups
+groups <- list(
+  All = unique(phyla_df$Species),
+  Group1 = c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis"),
+  Group2 = c("Kleinhovia hospita", "Dipterocarpus turbinatus"),
+  Group3 = "Cunninghamia lanceolata",
+  Group4 = "Toona ciliata",
+  Group5 = "Tectona grandis",
+  Group6 = "Kleinhovia hospita",
+  Group7 = "Dipterocarpus turbinatus"
+)
+
+# Function to process trophic level data
+process_phyla_df_data <- function(data, species_filter) {
+  df <- data %>% filter(Species %in% species_filter)
+  
+  metadata <- df[, 1:4]
+  abund_data <- df[, -(1:4)]
+  
+  base_names <- gsub("\\..*", "", colnames(abund_data))
+  keep_cols <- !grepl("^X|^x", base_names)
+  abund_data <- abund_data[, keep_cols]
+  base_names <- base_names[keep_cols]
+  
+  combined <- as.data.frame(sapply(unique(base_names), function(name) {
+    rowSums(abund_data[, base_names == name, drop = FALSE], na.rm = TRUE)
+  }))
+  
+  percent <- combined / rowSums(combined) * 100
+  percent$SampleType <- metadata$SampleType
+  percent$Time <- metadata$Time
+  
+  long_df <- percent %>%
+    pivot_longer(-c(SampleType, Time), names_to = "Phylum", values_to = "Abundance")
+  
+  # Collapse <1% as "Other"
+  low_abund <- long_df %>%
+    group_by(Phylum) %>%
+    summarise(Avg = mean(Abundance)) %>%
+    filter(Avg < 1) %>%
+    pull(Phylum)
+  
+  long_df <- long_df %>%
+    mutate(Phylum = ifelse(Phylum %in% low_abund, "Other", Phylum))
+  
+  # Normalize and summarize
+  summary <- long_df %>%
+    group_by(SampleType, Time, Phylum) %>%
+    summarise(MeanAbundance = mean(Abundance), .groups = "drop") %>%
+    group_by(SampleType, Time) %>%
+    mutate(MeanAbundance = MeanAbundance / sum(MeanAbundance) * 100)
+  
+  summary$Phylum <- factor(summary$Phylum,
+                                 levels = c(setdiff(sort(unique(summary$Phylum)), "Other"), "Other"))
+  summary$SampleTypeTime <- paste(summary$SampleType, summary$Time, sep = "_")
+  
+  return(summary)
+}
+
+# Plotting function
+plot_Phylum <- function(df, title_text) {
+  ggplot(df, aes(x = SampleTypeTime, y = MeanAbundance, fill = Phylum)) +
+    geom_bar(stat = "identity") +
+    labs(title = title_text, x = "", y = "Mean Relative Abundance (%)") +
+    theme_minimal() +
+    scale_fill_manual(values = scales::hue_pal()(length(unique(df$Phylum)))) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+}
+
+# Process and plot each group
+for (gname in names(groups)) {
+  cat("Processing", gname, "...\n")
+  group_df <- process_phyla_df_data(phyla_df, groups[[gname]])
+  plot <- plot_Phylum(group_df, paste("Phylum -", gname))
+  print(plot)
+  
+  # Optional: Save plot
+  # ggsave(paste0("phylum_", gname, ".png"), plot, width = 10, height = 6, dpi = 300)
+}
+
+## Processing All ..  
+```  
+
+## Rotting types
+
+
+```{r}
+
+library(tidyverse)
+library(patchwork)
+
+# Read Fungal traits Data
+fungal_tr <- read.csv("fungal_traits.csv")
+
+# Define species groups
+groups <- list(
+  All = unique(fungal_tr$Species),
+  Group1 = c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis"),
+  Group2 = c("Kleinhovia hospita", "Dipterocarpus turbinatus"),
+  Group3 = "Cunninghamia lanceolata",
+  Group4 = "Toona ciliata",
+  Group5 = "Tectona grandis",
+  Group6 = "Kleinhovia hospita",
+  Group7 = "Dipterocarpus turbinatus"
+)
+
+# Function to process trophic level data
+process_fungal_tr_data <- function(data, species_filter) {
+  df <- data %>% filter(Species %in% species_filter)
+  
+  metadata <- df[, 1:4]
+  abund_data <- df[, -(1:4)]
+  
+  base_names <- gsub("\\..*", "", colnames(abund_data))
+  keep_cols <- !grepl("^X|^x", base_names)
+  abund_data <- abund_data[, keep_cols]
+  base_names <- base_names[keep_cols]
+  
+  combined <- as.data.frame(sapply(unique(base_names), function(name) {
+    rowSums(abund_data[, base_names == name, drop = FALSE], na.rm = TRUE)
+  }))
+  
+  percent <- combined / rowSums(combined) * 100
+  percent$SampleType <- metadata$SampleType
+  percent$Time <- metadata$Time
+  
+  long_df <- percent %>%
+    pivot_longer(-c(SampleType, Time), names_to = "Fungaltraits", values_to = "Abundance")
+  
+  # Collapse <1% as "Other"
+  low_abund <- long_df %>%
+    group_by(Fungaltraits) %>%
+    summarise(Avg = mean(Abundance)) %>%
+    filter(Avg < 1) %>%
+    pull(Fungaltraits)
+  
+  long_df <- long_df %>%
+    mutate(Fungaltraits = ifelse(Fungaltraits %in% low_abund, "Other", Fungaltraits))
+  
+  # Normalize and summarize
+  summary <- long_df %>%
+    group_by(SampleType, Time, Fungaltraits) %>%
+    summarise(MeanAbundance = mean(Abundance), .groups = "drop") %>%
+    group_by(SampleType, Time) %>%
+    mutate(MeanAbundance = MeanAbundance / sum(MeanAbundance) * 100)
+  
+  summary$Fungaltraits <- factor(summary$Fungaltraits,
+                                 levels = c(setdiff(sort(unique(summary$Fungaltraits)), "Other"), "Other"))
+  summary$SampleTypeTime <- paste(summary$SampleType, summary$Time, sep = "_")
+  
+  return(summary)
+}
+
+# Plotting function
+plot_fungaltrait <- function(df, title_text) {
+  ggplot(df, aes(x = SampleTypeTime, y = MeanAbundance, fill = Fungaltraits)) +
+    geom_bar(stat = "identity") +
+    labs(title = title_text, x = "", y = "Mean Relative Abundance (%)") +
+    theme_minimal() +
+    scale_fill_manual(values = scales::hue_pal()(length(unique(df$Fungaltraits)))) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+}
+
+# Process and plot each group
+for (gname in names(groups)) {
+  cat("Processing", gname, "...\n")
+  group_df <- process_fungal_tr_data(fungal_tr, groups[[gname]])
+  plot <- plot_fungaltrait(group_df, paste("Fungal traits -", gname))
+  print(plot)
+  
+  # Optional: Save plot
+  # ggsave(paste0("fungal_traits_", gname, ".png"), plot, width = 10, height = 6, dpi = 300)
+}
+
+```
+
+## Trophic mode
+
+```{r}
+library(tidyverse)
+library(patchwork)
+
+# Read Trophic Data
+trophic_df <- read.csv("Trophic.csv")
+
+# Define species groups
+groups <- list(
+  All = unique(trophic_df$Species),
+  Group1 = c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis"),
+  Group2 = c("Kleinhovia hospita", "Dipterocarpus turbinatus"),
+  Group3 = "Cunninghamia lanceolata",
+  Group4 = "Toona ciliata",
+  Group5 = "Tectona grandis",
+  Group6 = "Kleinhovia hospita",
+  Group7 = "Dipterocarpus turbinatus"
+)
+# Function to process trophic level data
+process_trophic_data <- function(data, species_filter) {
+  df <- data %>% filter(Species %in% species_filter)
+  
+  metadata <- df[, 1:4]
+  abund_data <- df[, -(1:4)]
+  
+  base_names <- gsub("\\..*", "", colnames(abund_data))
+  keep_cols <- !grepl("^X|^x", base_names)
+  abund_data <- abund_data[, keep_cols]
+  base_names <- base_names[keep_cols]
+  
+  combined <- as.data.frame(sapply(unique(base_names), function(name) {
+    rowSums(abund_data[, base_names == name, drop = FALSE], na.rm = TRUE)
+  }))
+  
+  percent <- combined / rowSums(combined) * 100
+  percent$SampleType <- metadata$SampleType
+  percent$Time <- metadata$Time
+  
+  long_df <- percent %>%
+    pivot_longer(-c(SampleType, Time), names_to = "TrophicLevel", values_to = "Abundance")
+  
+  # Collapse <1% as "Other"
+  low_abund <- long_df %>%
+    group_by(TrophicLevel) %>%
+    summarise(Avg = mean(Abundance)) %>%
+    filter(Avg < 1) %>%
+    pull(TrophicLevel)
+  
+  long_df <- long_df %>%
+    mutate(TrophicLevel = ifelse(TrophicLevel %in% low_abund, "Other", TrophicLevel))
+  
+  # Normalize and summarize
+  summary <- long_df %>%
+    group_by(SampleType, Time, TrophicLevel) %>%
+    summarise(MeanAbundance = mean(Abundance), .groups = "drop") %>%
+    group_by(SampleType, Time) %>%
+    mutate(MeanAbundance = MeanAbundance / sum(MeanAbundance) * 100)
+  
+  summary$TrophicLevel <- factor(summary$TrophicLevel,
+                                 levels = c(setdiff(sort(unique(summary$TrophicLevel)), "Other"), "Other"))
+  summary$SampleTypeTime <- paste(summary$SampleType, summary$Time, sep = "_")
+  
+  return(summary)
+}
+
+# Plotting function
+plot_trophic <- function(df, title_text) {
+  ggplot(df, aes(x = SampleTypeTime, y = MeanAbundance, fill = TrophicLevel)) +
+    geom_bar(stat = "identity") +
+    labs(title = title_text, x = "", y = "Mean Relative Abundance (%)") +
+    theme_minimal() +
+    scale_fill_manual(values = scales::hue_pal()(length(unique(df$TrophicLevel)))) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+}
+
+# Process and plot each group
+for (gname in names(groups)) {
+  cat("Processing", gname, "...\n")
+  group_df <- process_trophic_data(trophic_df, groups[[gname]])
+  plot <- plot_trophic(group_df, paste("Trophic Level -", gname))
+  print(plot)
+  
+  # Optional: Save plot
+  # ggsave(paste0("trophic_", gname, ".png"), plot, width = 10, height = 6, dpi = 300)
+}
+```
+
+Statistics for Average relative abundance of fungal operation taxonomic units (OTUs) assigned to Phylum, rotting types and trophic mode 
+
+## For Phylum
+
+```{r}
+# 1. Import data
+phyla <- read.csv("phyla.csv")
+dim(phyla)
+
+# Load required libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(car)
+library(lme4)       # for lmer()
+library(lmerTest)   # for p‐values in summary()
+library(readr)
+
+# 2. Keep only necessary columns
+phyla_fungi <- phyla %>%
+  select(Species, Time, SampleType, matches("^Ascomycota|^Basidiomycota"))
+
+# 3. Compute mean abundance for each group across replicate columns
+phyla_avg <- phyla_fungi %>%
+  mutate(
+    Ascomycota_mean = rowMeans(select(., starts_with("Ascomycota")), na.rm = TRUE),
+    Basidiomycota_mean = rowMeans(select(., starts_with("Basidiomycota")), na.rm = TRUE),
+  ) %>%
+  select(Species, Time, SampleType, Ascomycota_mean, Basidiomycota_mean)
+
+# 4. Convert factor variables
+phyla_avg <- phyla_avg %>%
+  mutate(
+    Species = as.factor(Species),
+    Time = as.factor(Time),
+    SampleType = as.factor(SampleType)
+  )
+
+# 5. Create SpeciesGroup column based on predefined species groups
+phyla_avg <- phyla_avg %>%
+  mutate(
+    SpeciesGroup = case_when(
+      Species %in% c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis") ~ "Group1",
+      Species %in% c("Kleinhovia hospita", "Dipterocarpus turbinatus") ~ "Group2",
+    )
+  )
+
+```
+
+### LMM Phyla Bark effect group (Group 1)
+
+```{r, results='hold'}
+# Subset the data for Group1
+phyla_group1 <- phyla_avg %>%
+  filter(SpeciesGroup == "Group1")
+
+cat("\n========== LMM:Ascomycota Bark effect grou (Group 1)==========\n")
+
+# Perform LMM for Ascomycota in Group1
+mod_Ascomycota_group1 <- lmer(
+  Ascomycota_mean ~ Time + SampleType + (1 | Species),
+  data = phyla_group1
+)
+summary(mod_Ascomycota_group1)
+
+cat("\n========== LMM:Basidiomycota Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Basidiomycota in Group1
+mod_Basidiomycota_group1 <- lmer(
+  Basidiomycota_mean ~ Time + SampleType + (1 | Species),
+  data = phyla_group1
+)
+summary(mod_Basidiomycota_group1)
+```
+
+### LMM Phyla non-Bark effect group (Group 2)
+
+```{r, results='hold'}
+# Subset the data for Group2
+phyla_group2 <- phyla_avg %>%
+  filter(SpeciesGroup == "Group2")
+
+cat("\n========== LMM:Ascomycota non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Ascomycota in Group2
+mod_Ascomycota_group2 <- lmer(
+  Ascomycota_mean ~ Time + SampleType + (1 | Species),
+  data = phyla_group2
+)
+summary(mod_Ascomycota_group2)
+
+
+cat("\n========== LMM:Basidiomycota non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Basidiomycota in Group2
+mod_Basidiomycota_group2 <- lmer(
+  Basidiomycota_mean ~ Time + SampleType + (1 | Species),
+  data = phyla_group2
+)
+summary(mod_Basidiomycota_group2)
+```
+
+## For rotting types
+
+```{r}
+# 1. Import data
+fungalT <- read.csv("fungal_traits.csv")
+dim(fungalT)
+
+# Load required libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(car)
+library(lme4)       # for lmer()
+library(lmerTest)   # for p‐values in summary()
+library(readr)
+
+# 2. Keep only necessary columns
+fungalT_fungi <- fungalT %>%
+  select(Species, Time, SampleType, matches("^Soft_Rot|^White_Rot|^Brown_Rot"))
+
+# 3. Compute mean abundance for each group across replicate columns
+fungalT_avg <- fungalT_fungi %>%
+  mutate(
+    Soft_Rot_mean = rowMeans(select(., starts_with("Soft_Rot")), na.rm = TRUE),
+    White_Rot_mean = rowMeans(select(., starts_with("White_Rot")), na.rm = TRUE),
+    Brown_Rot_mean = rowMeans(select(., starts_with("Brown_Rot")), na.rm = TRUE)
+  ) %>%
+  select(Species, Time, SampleType, Soft_Rot_mean, White_Rot_mean, Brown_Rot_mean)
+
+# 4. Convert factor variables
+fungalT_avg <- fungalT_avg %>%
+  mutate(
+    Species = as.factor(Species),
+    Time = as.factor(Time),
+    SampleType = as.factor(SampleType)
+  )
+
+# 5. Create SpeciesGroup column based on predefined species groups
+fungalT_avg <- fungalT_avg %>%
+  mutate(
+    SpeciesGroup = case_when(
+      Species %in% c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis") ~ "Group1",
+      Species %in% c("Kleinhovia hospita", "Dipterocarpus turbinatus") ~ "Group2",
+    )
+  )
+```
+
+### LMM Rot types Bark effect group (Group 1)
+
+```{r, results='hold'}
+# Subset the data for Group1
+fungalT_group1 <- fungalT_avg %>%
+  filter(SpeciesGroup == "Group1")
+
+cat("\n========== LMM:Soft_Rot Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Soft_Rot in Group1
+mod_Soft_Rot_group1 <- lmer(
+  Soft_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group1
+)
+summary(mod_Soft_Rot_group1)
+
+
+cat("\n========== LMM:White_Rot Bark effect group (Group 1)==========\n")
+
+# Perform LMM for White_Rot in Group1
+mod_White_Rot_group1 <- lmer(
+  White_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group1
+)
+summary(mod_White_Rot_group1)
+
+
+cat("\n========== LMM:Brown_Rot Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Brown_Rot in Group1
+mod_Brown_Rot_group1 <- lmer(
+  Brown_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group1
+)
+summary(mod_Brown_Rot_group1)
+```
+
+
+### LMM Rot types Non-Bark effect group (Group 2)
+
+```{r, results='hold'}
+# Subset the data for Group2
+fungalT_group2 <- fungalT_avg %>%
+  filter(SpeciesGroup == "Group2")
+
+cat("\n========== LMM:Soft_Rot Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Soft_Rot in Group2
+mod_Soft_Rot_group2 <- lmer(
+  Soft_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group2
+)
+summary(mod_Soft_Rot_group2)
+
+
+cat("\n========== LMM:White_Rot Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for White_Rot in Group2
+mod_White_Rot_group2 <- lmer(
+  White_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group2
+)
+summary(mod_White_Rot_group2)
+
+
+cat("\n========== LMM:Brown_Rot Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Brown_Rot in Group2
+mod_Brown_Rot_group2 <- lmer(
+  Brown_Rot_mean ~ Time + SampleType
+  + (1 | Species),
+  data = fungalT_group2
+)
+summary(mod_Brown_Rot_group2)
+```
+
+
+## For trophic mode
+
+```{r}
+# 1. Import data
+trophic <- read.csv("Trophic.csv")
+dim(trophic)
+
+# Load required libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(car)
+library(lme4)       # for lmer()
+library(lmerTest)   # for p‐values in summary()
+library(readr)
+
+# 2. Keep only necessary columns
+trophic_fungi <- trophic %>%
+  select(Species, Time, SampleType, matches("^Saprotroph|^Pathotroph|^Symbiotroph"))
+
+# 3. Compute mean abundance for each group across replicate columns
+trophic_avg <- trophic_fungi %>%
+  mutate(
+    Saprotroph_mean = rowMeans(select(., starts_with("Saprotroph")), na.rm = TRUE),
+    Pathotroph_mean = rowMeans(select(., starts_with("Pathotroph")), na.rm = TRUE),
+    Symbiotroph_mean = rowMeans(select(., starts_with("Symbiotroph")), na.rm = TRUE)
+  ) %>%
+  select(Species, Time, SampleType, Saprotroph_mean, Pathotroph_mean, Symbiotroph_mean)
+
+# 4. Convert factor variables
+trophic_avg <- trophic_avg %>%
+  mutate(
+    Species = as.factor(Species),
+    Time = as.factor(Time),
+    SampleType = as.factor(SampleType)
+  )
+
+# 5. Create SpeciesGroup column based on predefined species groups
+trophic_avg <- trophic_avg %>%
+  mutate(
+    SpeciesGroup = case_when(
+      Species %in% c("Cunninghamia lanceolata", "Toona ciliata", "Tectona grandis") ~ "Group1",
+      Species %in% c("Kleinhovia hospita", "Dipterocarpus turbinatus") ~ "Group2",
+    )
+  )
+
+```
+
+### LMM Trophic Bark effect group (Group 1)
+
+
+```{r, results='hold'}
+# Subset the data for Group1
+trophic_group1 <- trophic_avg %>%
+  filter(SpeciesGroup == "Group1")
+
+cat("\n========== LMM: Saprotroph Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Saprotroph in Group 1
+mod_Saprotroph_group1 <- lmer(
+  Saprotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group1
+)
+summary(mod_Saprotroph_group1)
+
+
+cat("\n========== LMM: Pathotroph Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Pathotroph in Group 1
+mod_Pathotroph_group1 <- lmer(
+  Pathotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group1
+)
+summary(mod_Pathotroph_group1)
+
+
+cat("\n========== LMM: Symbiotroph Bark effect group (Group 1)==========\n")
+
+# Perform LMM for Symbiotroph in Group 1
+mod_Symbiotroph_group1 <- lmer(
+  Symbiotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group1
+)
+summary(mod_Symbiotroph_group1)
+```
+
+### LMM Trophic Non-Bark effect group (Group 2)
+
+```{r, results='hold'}
+
+# Subset the data for Group2
+trophic_group2 <- trophic_avg %>%
+  filter(SpeciesGroup == "Group2")
+
+cat("\n========== LMM: Saprotroph Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Saprotroph in Group 2
+mod_Saprotroph_group2 <- lmer(
+  Saprotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group2
+)
+summary(mod_Saprotroph_group2)
+
+
+cat("\n========== LMM: Pathotroph Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Pathotroph in Group 2
+mod_Pathotroph_group2 <- lmer(
+  Pathotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group2
+)
+summary(mod_Pathotroph_group2)
+
+
+cat("\n========== LMM: Symbiotroph Non-Bark effect group (Group 2)==========\n")
+
+# Perform LMM for Symbiotroph in Group 2
+mod_Symbiotroph_group2 <- lmer(
+  Symbiotroph_mean ~ Time + SampleType
+  + (1 | Species),
+  data = trophic_group2
+)
+summary(mod_Symbiotroph_group2)
+
+```
+
+
+# Conclusions
+
+Our study showed that: (1) bark plays a crucial role in fungal assemblage during wood decomposition, (2) although the presence of bark affects the composition and diversity of fungal communities, it does not result in changes to the overall fungal and bacterial biomass, and (3) the shift in fungal communities over time and the variability in species-specific responses suggest that the total effect of bark on wood decomposition is not totally mediated by fungal activities alone. 

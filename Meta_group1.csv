@@ -1,0 +1,38 @@
+Sample_ID,Forest,Species,Bark_treatment,Time,Termites,Fungi_Bacteria_PLFA_Ratio,Fungi_PLFA,Bacteria_PLFA
+X218,Common_garden,Cunninghamia_lanceolata,bark,18mo,A,4.905,114.589,23.363
+X219,Common_garden,Cunninghamia_lanceolata,bark,18mo,A,5.897,115.286,19.549
+X23,Common_garden,Tectona_grandis,initial ,0mo,A,46.072,67.469,1.464
+X25,Common_garden,Toona_ciliata,initial ,0mo,A,6.641,375.742,56.581
+X272,Common_garden,Tectona_grandis,bark,18mo,A,8.673,152.127,17.539
+X273,Common_garden,Tectona_grandis,bark,18mo,A,3.774,67.09,17.775
+X274,Common_garden,Tectona_grandis,bark,18mo,A,10.236,214.875,20.993
+X278,Common_garden,Toona_ciliata,bark,18mo,A,12.907,286.175,22.172
+X279,Common_garden,Toona_ciliata,bark,18mo,A,11.633,192.146,16.517
+X280,Common_garden,Toona_ciliata,bark,18mo,A,14.803,513.277,34.674
+X308,Common_garden,Cunninghamia_lanceolata,bark,24mo,A,10.325,17.92,1.736
+X309,Common_garden,Cunninghamia_lanceolata,bark,24mo,A,3.807,45.885,12.053
+X310,Common_garden,Cunninghamia_lanceolata,bark,24mo,P,1.924518123,29.04688926,15.0930713
+X362,Common_garden,Tectona_grandis,bark,24mo,A,4.846,254.447,52.503
+X363,Common_garden,Tectona_grandis,bark,24mo,A,12.256,112.968,9.218
+X364,Common_garden,Tectona_grandis,bark,24mo,A,1.983,33.828,17.057
+X368,Common_garden,Toona_ciliata,bark,24mo,A,2.984386658,122.7648634,41.13570977
+X370,Common_garden,Toona_ciliata,bark,24mo,A,4.940957192,955.2809354,193.3392455
+X5,Common_garden,Cunninghamia_lanceolata,initial ,0mo,A,0,21.614,0
+XW281,Common_garden,Cunninghamia_lanceolata,no_bark,18mo,A,0,18.506,0
+XW282,Common_garden,Cunninghamia_lanceolata,no_bark,18mo,A,2.534,94.647,37.346
+XW283,Common_garden,Cunninghamia_lanceolata,no_bark,18mo,A,11.405,71.644,6.282
+XW290,Common_garden,Tectona_grandis,no_bark,18mo,A,4.729,223.647,47.292
+XW291,Common_garden,Tectona_grandis,no_bark,18mo,A,7.712,104.961,13.61
+XW292,Common_garden,Tectona_grandis,no_bark,18mo,A,5.503,104.388,18.968
+XW293,Common_garden,Toona_ciliata,no_bark,18mo,A,11.595,589.935,50.88
+XW294,Common_garden,Toona_ciliata,no_bark,18mo,A,9.531,493.533,51.781
+XW295,Common_garden,Toona_ciliata,no_bark,18mo,A,12.123,762.999,62.939
+XW371,Common_garden,Cunninghamia_lanceolata,no_bark,24mo,P,3.127161549,14.70099924,4.701068048
+XW372,Common_garden,Cunninghamia_lanceolata,no_bark,24mo,A,6.437196673,88.72366918,13.78296698
+XW373,Common_garden,Cunninghamia_lanceolata,no_bark,24mo,A,1.536894748,18.96936902,12.34265979
+XW380,Common_garden,Tectona_grandis,no_bark,24mo,A,9.49228722,502.3461567,52.92150828
+XW381,Common_garden,Tectona_grandis,no_bark,24mo,A,2.699651416,70.52758964,26.12470233
+XW382,Common_garden,Tectona_grandis,no_bark,24mo,P,9.303143629,102.1605713,10.98129572
+XW383,Common_garden,Toona_ciliata,no_bark,24mo,A,3.270422413,270.1324759,82.5986499
+XW384,Common_garden,Toona_ciliata,no_bark,24mo,A,6.075477423,87.79276417,14.45034819
+XW385,Common_garden,Toona_ciliata,no_bark,24mo,A,0.529463701,133.3879898,251.9303771

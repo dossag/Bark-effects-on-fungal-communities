@@ -1,0 +1,17 @@
+Sample_ID,Forest,Species,Bark_treatment,Time,Termites,Fungi_Bacteria_PLFA_Ratio,Fungi_PLFA,Bacteria_PLFA
+X13,Common_garden,Kleinhovia_hospita,initial ,0mo,A,16.219,103.318,6.37
+X224,Common_garden,Dipterocarpus_turbinatus,bark,18mo,A,8.511,443.075,52.06
+X225,Common_garden,Dipterocarpus_turbinatus,bark,18mo,A,11.902,1218.693,102.391
+X226,Common_garden,Dipterocarpus_turbinatus,bark,18mo,A,27.424,829.596,30.251
+X243,Common_garden,Kleinhovia_hospita,bark,18mo,A,6.385,1401.821,219.54
+X314,Common_garden,Dipterocarpus_turbinatus,bark,24mo,A,3.136,506.185,161.393
+X315,Common_garden,Dipterocarpus_turbinatus,bark,24mo,A,2.776,106.388,38.318
+X316,Common_garden,Dipterocarpus_turbinatus,bark,24mo,A,0.665,132.014,198.603
+X7,Common_garden,Dipterocarpus_turbinatus,initial ,0mo,A,55.132,257.634,4.673
+XW284,Common_garden,Dipterocarpus_turbinatus,no_bark,18mo,A,4.345,397.318,91.452
+XW285,Common_garden,Dipterocarpus_turbinatus,no_bark,18mo,A,9.494,518.456,54.608
+XW286,Common_garden,Dipterocarpus_turbinatus,no_bark,18mo,A,4.652,578.157,124.292
+XW289,Common_garden,Kleinhovia_hospita,no_bark,18mo,P,7.508,1517.492,202.118
+XW374,Common_garden,Dipterocarpus_turbinatus,no_bark,24mo,P,1.952573312,102.8082197,52.65268097
+XW375,Common_garden,Dipterocarpus_turbinatus,no_bark,24mo,A,2.733055984,674.2749007,246.7109728
+XW376,Common_garden,Dipterocarpus_turbinatus,no_bark,24mo,A,3.823220602,358.7416861,93.8323271

@@ -1,0 +1,9 @@
+Number,Category,Group,Percentage
+1,Fungal_Phyla,Ascomycota,56.88
+2,Fungal_Phyla,Basidiomycota,41.02
+3,Rot_Types,Soft_rot,6.87
+4,Rot_Types,White_rot,1.27
+5,Rot_Types,Brown_rot,0.015
+6,Trophic_Modes,Saprotroph,37.32
+7,Trophic_Modes,Pathotroph,7.27
+8,Trophic_Modes,Symbiotroph,1.57
